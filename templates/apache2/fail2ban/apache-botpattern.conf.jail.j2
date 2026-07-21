@@ -1,7 +1,7 @@
 # custom jail to prevent web scanning on Apache web server
 
 [apache-botpattern]
-enabled = true
+enabled = {{ webserver_apache2_fail2ban_botpattern_enabled | ternary('true', 'false') }}
 port    = http,https
 filter  = apache-botpattern
 logpath = /var/log/apache2/global/access.log
