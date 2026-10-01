@@ -12,14 +12,14 @@
     group: root
     mode: "0644"
   notify: reload fail2ban
-  when: ansible_facts.distribution_release in ["bullseye", "bookworm"]
+  when: ansible_facts.distribution_release in ["bookworm"]
 
 - name: remove fail2ban local filter override for apache-auth (>=trixie)
   file:
     dest: /etc/fail2ban/filter.d/apache-common.local
     state: absent
   notify: reload fail2ban
-  when: not ansible_facts.distribution_release in ["bullseye", "bookworm"]
+  when: not ansible_facts.distribution_release in ["bookworm"]
 
 - name: deploy fail2ban apache-auth jail config
   template:
