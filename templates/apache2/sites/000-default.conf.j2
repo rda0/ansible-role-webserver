@@ -18,9 +18,6 @@
   LogLevel {{ webserver_apache2_log_level }}
   ErrorLog ${APACHE_LOG_DIR}/sites/local_http_error.log
   CustomLog ${APACHE_LOG_DIR}/sites/local_http_access.log combined env=!dontlog
-{% if webserver_log_lastuse %}
-  CustomLog ${APACHE_LOG_DIR}/lastuse.fifo lastuse env=!dontloglastuse
-{% endif %}
   <Location /server-status>
     SetHandler server-status
     Require local
@@ -37,9 +34,6 @@
   LogLevel {{ webserver_apache2_log_level }}
   ErrorLog ${APACHE_LOG_DIR}/sites/default_http_error.log
   CustomLog ${APACHE_LOG_DIR}/sites/default_http_access.log combined env=!dontlog
-{% if webserver_log_lastuse %}
-  CustomLog ${APACHE_LOG_DIR}/lastuse.fifo lastuse env=!dontloglastuse
-{% endif %}
   <Location />
     Require all granted
   </Location>
@@ -52,9 +46,6 @@
   LogLevel {{ webserver_apache2_log_level }}
   ErrorLog ${APACHE_LOG_DIR}/sites/default_https_error.log
   CustomLog ${APACHE_LOG_DIR}/sites/default_https_access.log combined env=!dontlog
-{% if webserver_log_lastuse %}
-  CustomLog ${APACHE_LOG_DIR}/lastuse.fifo lastuse env=!dontloglastuse
-{% endif %}
   <Directory /var/www/default>
     {{ (webserver_site_config_default_vhost_default_require|indent(width=4)).rstrip() }}
   </Directory>

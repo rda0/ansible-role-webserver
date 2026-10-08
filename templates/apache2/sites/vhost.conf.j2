@@ -44,9 +44,6 @@
   ErrorLog ${APACHE_LOG_DIR}/sites/{{ vhost.name }}_{{ port }}_error.log
   CustomLog ${APACHE_LOG_DIR}/sites/{{ vhost.name }}_{{ port }}_access.log combined env=!dontlog
 {% endif %}
-{% if webserver_log_lastuse %}
-  CustomLog ${APACHE_LOG_DIR}/lastuse.fifo lastuse env=!dontloglastuse
-{% endif %}
 {%   if port == 'https' and vhost.oidc != '' %}
   Use PhysOIDC {{ vhost.oidc.hostname }} {{ vhost.oidc.slug }} {{ vhost.oidc.client_id }} {{ vhost.oidc.client_secret }} {{ vhost.oidc.crypto_passphrase }}
 {% endif %}

@@ -115,7 +115,6 @@ webserver_https_hsts_preload: False
 webserver_header_security_x_frame_options: ''
 webserver_doc_root: /var/www
 webserver_empty_doc_root: /var/www/empty
-webserver_log_lastuse: False
 webserver_server_admin: ''
 webserver_hoster_name: ''
 webserver_ldap: "{{ True if include_webserver_apache2 else False }}"
