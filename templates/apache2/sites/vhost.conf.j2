@@ -44,6 +44,12 @@
   ErrorLog ${APACHE_LOG_DIR}/sites/{{ vhost.name }}_{{ port }}_error.log
   CustomLog ${APACHE_LOG_DIR}/sites/{{ vhost.name }}_{{ port }}_access.log combined env=!dontlog
 {% endif %}
+{% if php_ini_files.results | selectattr('stat.exists') | list | length > 0 %}
+  # temporary php vuln defense https://news.ycombinator.com/item?id=50176077
+  <If "req('Content-Type') =~ /multipart/i">
+    Require all denied
+  </If>
+{% endif %}
 {%   if port == 'https' and vhost.oidc != '' %}
   Use PhysOIDC {{ vhost.oidc.hostname }} {{ vhost.oidc.slug }} {{ vhost.oidc.client_id }} {{ vhost.oidc.client_secret }} {{ vhost.oidc.crypto_passphrase }}
 {% endif %}

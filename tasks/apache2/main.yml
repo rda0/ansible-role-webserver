@@ -289,6 +289,26 @@
       include_tasks: apache2/load_authorized_keys.yml
       when: include_webserver_authorized_keys
 
+- name: Check PHP config files (temporary patch)
+  ansible.builtin.stat:
+    path: "/etc/php/{{ '8.2' if ansible_facts.distribution_release == 'bookworm' else '8.4' }}/{{ item }}/php.ini"
+  loop:
+    - fpm
+    - cgi
+    - cli
+  register: php_ini_files
+  tags: temp_patch_php_ini
+
+- name: Disable PHP session upload progress (temporary patch)
+  ansible.builtin.lineinfile:
+    path: "{{ item.stat.path }}"
+    regexp: '^;?session\.upload_progress\.enabled\s*=\s*.*$'
+    line: 'session.upload_progress.enabled = Off'
+  loop: "{{ php_ini_files.results }}"
+  when: item.stat.exists
+  notify: restart apache2
+  tags: temp_patch_php_ini
+
 - name: tags-block
   tags: webserver_vhosts
   block:
