@@ -239,6 +239,7 @@ webserver_letsencrypt_restore_from_backup_image_path: "{{ webserver_letsencrypt_
 webserver_letsencrypt_path: /opt/letsencrypt
 webserver_letsencrypt_repo: ''
 webserver_letsencrypt_branch: master
+webserver_letsencrypt_command: make
 webserver_letsencrypt_aliases:
   - domains:
       - '{{ ansible_facts.fqdn }}'

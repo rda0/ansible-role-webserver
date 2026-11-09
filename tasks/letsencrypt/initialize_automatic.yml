@@ -22,12 +22,12 @@
   loop_control:
     index_var: index
 
-- name: make permissions
+- name: apply permissions (make permissions)
   community.general.make:
     chdir: '{{ webserver_letsencrypt_path }}'
     target: permissions
   changed_when: False
-  when: webserver_letsencrypt_clone.changed
+  when: webserver_letsencrypt_clone.changed and webserver_letsencrypt_command == 'make'
   tags:
     - webserver_letsencrypt_make_permissions
     - webserver_letsencrypt_clone_repo
@@ -47,16 +47,25 @@
 #    group: letsencrypt
 #    mode: '0640'
 
-- name: make check
+- name: check aliases (make check)
   community.general.make:
     chdir: '{{ webserver_letsencrypt_path }}'
     target: check
-  when: webserver_letsencrypt_hosts_file.changed
+  when: webserver_letsencrypt_hosts_file.changed and webserver_letsencrypt_command == 'make'
   changed_when: False
 
-- name: make certificate
+- name: create certificate (make)
   community.general.make:
     chdir: '{{ webserver_letsencrypt_path }}'
-  when: webserver_letsencrypt_hosts_file.changed
+  when: webserver_letsencrypt_hosts_file.changed and webserver_letsencrypt_command == 'make'
+  tags: webserver_letsencrypt_make_certificate
+  notify: 'reload {{ webserver_tls_terminator }}'
+
+- name: create certificate (custom command)
+  command:
+    cmd: './{{ webserver_letsencrypt_command }}'
+  args:
+    chdir: '{{ webserver_letsencrypt_path }}'
+  when: webserver_letsencrypt_hosts_file.changed and webserver_letsencrypt_command != 'make'
   tags: webserver_letsencrypt_make_certificate
   notify: 'reload {{ webserver_tls_terminator }}'
