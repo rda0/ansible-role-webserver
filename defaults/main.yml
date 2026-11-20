@@ -16,6 +16,7 @@ include_webserver_appserver: False
 include_webserver_mounts: False
 import_webserver_letsencrypt_cronjob: True
 webserver_letsencrypt_migrate_to_ansible: False
+webserver_requires_group_any: []
 
 webserver_apache2_log_level: warn
 webserver_apache2_limit_custom: False  # use `True` to deploy custom limits

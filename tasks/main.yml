@@ -2,6 +2,13 @@
   tags: webserver
   block:
 
+    - name: fail when host is not in any of the required groups
+      fail:
+        msg: "host must belong to one of: {{ webserver_requires_group_any | join(', ') }}"
+      when:
+        - webserver_requires_group_any | length > 0
+        - group_names | intersect(webserver_requires_group_any) | length == 0
+
     - name: tags-block
       tags: webserver_apache2
       block:
