@@ -137,7 +137,7 @@
     dest: '/etc/apache2/conf-available/{{ item }}.conf'
     owner: root
     group: root
-    mode: "0644"
+    mode: '{{ webserver_apache2_config_file_mode }}'
   notify: reload apache2
   loop: "{{ webserver_config_default }}"
 
@@ -258,7 +258,7 @@
     dest: '/etc/apache2/sites-available/000-default.conf'
     owner: root
     group: root
-    mode: "0644"
+    mode: '{{ webserver_apache2_config_file_mode }}'
   notify: reload apache2
   when: webserver_site_enable_default
 

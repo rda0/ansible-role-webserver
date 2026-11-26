@@ -194,7 +194,7 @@
     dest: '/etc/apache2/sites-available/{{ vhost.name }}.conf'
     owner: root
     group: root
-    mode: "0644"
+    mode: '{{ webserver_apache2_config_file_mode }}'
   notify:
     - reload apache2
     - reload fail2ban

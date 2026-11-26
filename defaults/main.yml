@@ -47,6 +47,7 @@ webserver_apache2_fail2ban_botscan_enabled: True
 webserver_apache2_fail2ban_botfail_findtime: 60
 webserver_apache2_fail2ban_botfail_maxretry: 480
 webserver_apache2_fail2ban_botfail_enabled: False
+webserver_apache2_config_file_mode: '0644'
 webserver_nginx_log_level: error
 webserver_logrotate_nginx_date_extension: False
 webserver_nginx_variables_hash_bucket_size: 64
