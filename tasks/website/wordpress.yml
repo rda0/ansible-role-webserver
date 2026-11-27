@@ -36,9 +36,117 @@
     wordpress_instances: "{{ _webserver_vhosts | selectattr('website.type', 'equalto', 'wordpress') | list }}"
   when: webserver_website_wordpress_cronjob
 
-- name: include vhosts with wordpress instance
-  include_tasks: website/wordpress_instance.yml
-  loop: "{{ _webserver_vhosts | selectattr('website.type', 'equalto', 'wordpress') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+#- name: include vhosts with wordpress instance
+#  include_tasks: website/wordpress_instance.yml
+#  loop: "{{ _webserver_vhosts | selectattr('website.type', 'equalto', 'wordpress') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+#  loop_control:
+#    loop_var: instance
+#    label: "{{ instance.name }}"
+
+- name: set fact _webserver_wordpress_instances
+  set_fact:
+    _webserver_wordpress_instances: >-
+      {{ _webserver_vhosts
+         | selectattr('website.type', 'equalto', 'wordpress')
+         | selectattr('name', 'in', _webserver_vhostfilter)
+         | list }}
+
+- name: wordpress install files
+  command: >
+    wp --path={{ instance.document_root }}
+      core download
+  become: yes
+  become_user: "{{ instance.name }}"
+  args:
+    creates: "{{ instance.document_root }}/wp-content"
+  loop: "{{ _webserver_wordpress_instances }}"
   loop_control:
     loop_var: instance
     label: "{{ instance.name }}"
+
+- name: wordpress create config
+  command: >
+    wp --path={{ instance.document_root }}
+      config create
+        --dbhost={{ instance.db.host }}
+        --dbname={{ instance.db.name }}
+        --dbuser={{ instance.db.user }}
+        --dbpass={{ instance.db.password }}
+  become: yes
+  become_user: "{{ instance.name }}"
+  args:
+    creates: "{{ instance.document_root }}/wp-config.php"
+  loop: "{{ _webserver_wordpress_instances }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance.name }}"
+
+- name: wordpress set database host
+  lineinfile:
+    path: "{{ instance.document_root }}/wp-config.php"
+    regexp: "^define\\(\\s*'DB_HOST',\\s*'[^']+'\\s*\\)\\s*;"
+    line: "define( 'DB_HOST', '{{ webserver_website_wordpress_db_host }}' );"
+    owner: "{{ instance.name }}"
+    group: "{{ instance.name }}"
+    mode: '0644'
+  when: webserver_website_wordpress_set_db_host
+  loop: "{{ _webserver_wordpress_instances }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance.name }}"
+
+- name: wordpress get installation status
+  command: >
+    wp --path={{ instance.document_root }}
+      core is-installed
+  become: yes
+  become_user: "{{ instance.name }}"
+  register: _webserver_wordpress_install_status
+  changed_when: false
+  failed_when: false
+  loop: "{{ _webserver_wordpress_instances }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance.name }}"
+
+- name: wordpress finalize installation
+  command: >
+    wp --path={{ instance.document_root }}
+      core install
+        --skip-email
+        --url={{ instance.server_name }}
+        --title="{{ instance.website.name }}"
+        --admin_user={{ instance.hoster.user }}
+        --admin_password={{ instance.hoster.password }}
+        --admin_email={{ instance.hoster.email | replace(webserver_website_wordpress_admin_email_search, webserver_website_wordpress_admin_email_replace) }}
+  become: yes
+  become_user: "{{ instance.name }}"
+  when:
+    - not ansible_check_mode
+    - _webserver_wordpress_install_status.results[ansible_loop.index0].rc != 0
+    - not instance.website.migrate
+  loop: "{{ _webserver_wordpress_instances }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance.name }}"
+    extended: true
+
+- name: wordpress create customer admin user
+  command: >
+    wp --path={{ instance.document_root }}
+      user create
+        {{ instance.website.user }}
+        {{ instance.website.email }}
+        --role=administrator
+        --user_pass={{ instance.website.password }}
+  become: yes
+  become_user: "{{ instance.name }}"
+  when:
+    - not ansible_check_mode
+    - _webserver_wordpress_install_status.results[ansible_loop.index0].rc != 0
+    - not instance.website.migrate
+  loop: "{{ _webserver_wordpress_instances }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance.name }}"
+    extended: true

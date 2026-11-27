@@ -1,6 +1,8 @@
-- name: set fact _webserver_vhosts
+- name: set fact _webserver_vhost
   set_fact:
-    _webserver_vhosts: "{{ _webserver_vhosts + [_webserver_vhost_defaults_static | combine(_item, recursive=True) | combine(_dynamic, recursive=True) | combine(item, recursive=True)] }}"
+    _webserver_vhost: "{{ _webserver_vhost_defaults_static | combine(_item, recursive=True) | combine(_dynamic, recursive=True) | combine(item, recursive=True) }}"
+    # equivalent, but no noticable speedup
+    #_webserver_vhost: "{{ _webserver_vhost_defaults_static | combine(_item, _dynamic, item, recursive=True) }}"
   vars:
     _item: '{{ _webserver_vhost_defaults_dynamic | combine(item, recursive=True) }}'
     _dynamic:
@@ -45,8 +47,21 @@
   loop: '{{ webserver_vhosts }}'
   loop_control:
     label: "{{ item.name }}"
+  register: _webserver_vhost_register
   tags:
-    - webserver_tmp_vhost_debug_set_fact_performance
+    - webserver_tmp_vhost_debug_set_fact
+    - webserver_tmp_vhost_debug_set_fact_loop
+    - webserver_tmp_vhost_debug_set_fact_vhosts
+    - webserver_tmp_vhost_debug_create_vhosts
+    - webserver_tmp_php
+
+- name: set fact _webserver_vhosts
+  set_fact:
+    _webserver_vhosts: "{{ _webserver_vhost_register.results | map(attribute='ansible_facts._webserver_vhost') | list }}"
+  tags:
+    - webserver_tmp_vhost_debug_set_fact
+    - webserver_tmp_vhost_debug_set_fact_loop
+    - webserver_tmp_vhost_debug_set_fact_vhosts
     - webserver_tmp_vhost_debug_create_vhosts
     - webserver_tmp_php
 
@@ -58,6 +73,9 @@
   set_fact:
     _webserver_vhostfilter: "{{ vhostfilter | default(_webserver_vhosts | map(attribute='name') | list) }}"
   tags:
+    - webserver_tmp_vhost_debug_set_fact
+    - webserver_tmp_vhost_debug_set_fact_loop
+    - webserver_tmp_vhost_debug_set_fact_vhostfilter
     - webserver_tmp_vhost_debug_create_vhosts
     - webserver_tmp_php
 
@@ -65,19 +83,134 @@
 #  debug:
 #    msg: "{{ _webserver_vhostfilter }}"
 
-- name: include vhosts share data
-  include_tasks: apache2/vhosts_share_data.yml
+#- name: include vhosts share data
+#  include_tasks: apache2/vhosts_share_data.yml
+#  loop: "{{ _webserver_vhosts | selectattr('type', 'equalto', 'share') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+#  loop_control:
+#    loop_var: vhost
+#    label: "{{ vhost.name }}"
+
+- name: set fact _webserver_vhost_share_data
+  set_fact:
+    _webserver_vhost_share_data: >-
+      {{ vhost | combine({'share_dirs': [
+        {'path': vhost.name, 'owner': vhost.home_perms.owner, 'group': vhost.home_perms.group, 'mode': vhost.home_perms.mode},
+        {'path': vhost.name ~ '/logs', 'owner': 'root', 'mode': '0750'},
+        {'path': vhost.name ~ '/logs/goaccess', 'owner': 'root', 'mode': '0750'},
+        {'path': vhost.name ~ '/logs/goaccess/current', 'owner': 'root', 'mode': '0750'},
+        {'path': vhost.name ~ '/private'},
+        {'path': vhost.name ~ '/public', 'owner': 'www-data', 'mode': '2570'},
+        {'path': vhost.name ~ '/stats', 'owner': 'www-data', 'mode': '0550'},
+        {'path': vhost.name ~ '/stats/current', 'owner': 'www-data', 'mode': '0550'},
+        {'path': vhost.name ~ '/stats/archive', 'owner': 'www-data', 'mode': '0550'},
+        {'path': vhost.name ~ '/tmp'}
+      ]}, recursive=True) }}
   loop: "{{ _webserver_vhosts | selectattr('type', 'equalto', 'share') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
   loop_control:
     loop_var: vhost
     label: "{{ vhost.name }}"
+  register: _webserver_vhost_share_data_register
+
+- name: set fact _webserver_vhosts_share_data
+  set_fact:
+    _webserver_vhosts_share_data: >-
+      {{ _webserver_vhost_share_data_register.results
+         | map(attribute='ansible_facts._webserver_vhost_share_data')
+         | list }}
+
+- name: create webshare data structure and permissions
+  file:
+    path: "{{ share.0.data_path }}/{{ share.1.path }}"
+    owner: "{{ share.1.owner | default(share.0.name) }}"
+    group: "{{ share.1.group | default(share.0.name) }}"
+    mode: "{{ share.1.mode | default('2770') }}"
+    state: "{{ share.1.state | default('directory') }}"  # noqa args[module]
+  loop: "{{ _webserver_vhosts_share_data | subelements('share_dirs') }}"
+  loop_control:
+    loop_var: share
+    label: "{{ share.0.name }}: {{ share.1.path }}"
+
+#- name: tags-block
+#  tags: webserver_authorized_keys
+#  block:
+#    - name: include authorized keys
+#      include_tasks: apache2/authorized_keys.yml
+#      when: include_webserver_authorized_keys
 
 - name: tags-block
   tags: webserver_authorized_keys
+  when: include_webserver_authorized_keys
   block:
-    - name: include authorized keys
-      include_tasks: apache2/authorized_keys.yml
-      when: include_webserver_authorized_keys
+    - name: set fact _webserver_vhost_authorized_keys
+      set_fact:
+        _webserver_vhost_authorized_keys: >-
+          {{ vhost | combine({
+            'authorized_key_dirs': [
+              { 'path': vhost.name ~ '/private/.ssh', 'mode': '0700', 'state': 'directory' if vhost.authorized_keys else 'absent' },
+              { 'path': vhost.name ~ '/.ssh', 'owner': 'root', 'mode': '0750', 'state': 'directory' if vhost.authorized_keys else 'absent' },
+              { 'path': vhost.name ~ '/.ssh/known_hosts', 'mode': '0600', 'state': 'touch' if vhost.authorized_keys else 'absent' },
+              { 'path': vhost.name ~ '/.bash_history', 'mode': '0600', 'state': 'touch' if vhost.authorized_keys else 'absent' }
+            ],
+            'authorized_key_files': ['authorized_keys', 'config']
+          }, recursive=True) }}
+      loop: "{{ _webserver_vhosts | selectattr('type', 'equalto', 'share') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+      loop_control:
+        loop_var: vhost
+        label: "{{ vhost.name }}"
+      register: _webserver_vhost_authorized_keys_register
+
+    - name: set fact _webserver_vhosts_authorized_keys
+      set_fact:
+        _webserver_vhosts_authorized_keys: >-
+          {{ _webserver_vhost_authorized_keys_register.results
+             | map(attribute='ansible_facts._webserver_vhost_authorized_keys')
+             | list }}
+
+    - name: create authorized-key directories and files
+      file:
+        path: "{{ vhost.0.data_path }}/{{ vhost.1.path }}"
+        owner: "{{ vhost.1.owner | default(vhost.0.name) }}"
+        group: "{{ vhost.1.group | default(vhost.0.name) }}"
+        mode: "{{ vhost.1.mode | default('2770') }}"
+        state: "{{ vhost.1.state  | default('directory') }}"
+        access_time: "{{ vhost.1.access_time | default('preserve') }}"
+        modification_time: "{{ vhost.1.modification_time | default('preserve') }}"
+      loop: "{{ _webserver_vhosts_authorized_keys | subelements('authorized_key_dirs') }}"
+      loop_control:
+        loop_var: vhost
+        label: "{{ vhost.0.name }}: {{ vhost.1.path }}"
+
+    - name: deploy webshare authorized_keys
+      template:
+        src: "apache2/ssh/{{ keys.1 }}.j2"
+        dest: "{{ keys.0.data_path }}/{{ keys.0.name }}/.ssh/{{ keys.1 }}"
+        owner: root
+        group: "{{ keys.0.name }}"
+        mode: '0640'
+      vars:
+        vhost: "{{ keys.0 }}"
+        item: "{{ keys.1 }}"
+      when: keys.0.authorized_keys | length > 0
+      loop: "{{ _webserver_vhosts_authorized_keys | subelements('authorized_key_files') }}"
+      loop_control:
+        loop_var: keys
+        label: "{{ keys.0.name }}: {{ keys.1 }}"
+
+    - name: deploy .my.cnf file
+      template:
+        src: apache2/ssh/my.cnf.j2
+        dest: "{{ vhost.data_path }}/{{ vhost.name }}/.my.cnf"
+        owner: root
+        group: "{{ vhost.name }}"
+        mode: '0640'
+      diff: no
+      when:
+        - vhost.authorized_keys | length > 0
+        - vhost.website.db
+      loop: "{{ _webserver_vhosts_authorized_keys }}"
+      loop_control:
+        loop_var: vhost
+        label: "{{ vhost.name }}"
 
 #- name: deploy systemd mount units for share bindmounts
 #  template:
@@ -118,6 +251,8 @@
   set_fact:
     _phpfpm_pool_names: "{{ webserver_phpfpm_pools | map(attribute='name') | list }}"
   tags:
+    - webserver_tmp_vhost_debug_set_fact
+    - webserver_tmp_vhost_debug_set_fact_phpfpm_pool_names
     - webserver_tmp_vhost_debug_create_vhosts
     - webserver_tmp_php
 
@@ -129,6 +264,8 @@
   set_fact:
     _webserver_vhosts_fcgid_php: "{{ _webserver_vhosts | selectattr('fcgid.extensions', 'contains', 'php') | selectattr('name', 'in', _webserver_vhostfilter) | list | map(attribute='name') }}"
   tags:
+    - webserver_tmp_vhost_debug_set_fact_php
+    - webserver_tmp_vhost_debug_set_fact_webserver_vhosts_fcgid_php
     - webserver_tmp_vhost_debug_create_vhosts
     - webserver_tmp_php
 
@@ -152,6 +289,8 @@
     _webserver_php_version: "{{ ansible_facts.packages['php'].0.version.split(':')[1].split('+')[0] }}"
   when: (webserver_phpfpm_pools | length > 0 or _webserver_vhosts_fcgid_php | length > 0) and 'php' in ansible_facts.packages
   tags:
+    - webserver_tmp_vhost_debug_set_fact_php
+    - webserver_tmp_vhost_debug_set_fact_webserver_php_version
     - webserver_tmp_vhost_debug_create_vhosts
     - webserver_tmp_php
 
@@ -161,6 +300,8 @@
     _webserver_php_version: "{{ ansible_facts.packages['php-fpm'].0.version.split(':')[1].split('+')[0] }}"
   when: (webserver_phpfpm_pools | length > 0 or _webserver_vhosts_fcgid_php | length > 0) and 'php-fpm' in ansible_facts.packages
   tags:
+    - webserver_tmp_vhost_debug_set_fact_php
+    - webserver_tmp_vhost_debug_set_fact_webserver_php_version
     - webserver_tmp_vhost_debug_create_vhosts
     - webserver_tmp_php
 
@@ -217,16 +358,72 @@
   loop: "{{ _webserver_vhosts | selectattr('fcgid.extensions') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
   loop_control:
     label: "{{ item.name }}"
+  tags:
+    - webserver_tmp_vhost_debug_set_fact
+    - webserver_tmp_vhost_debug_set_fact_loop
+    - webserver_tmp_vhost_debug_set_fact_webserver_vhosts_fcgid
 
 #- name: debug _webserver_vhosts_fcgid
 #  debug:
 #    msg: "{{ _webserver_vhosts_fcgid }}"
 
-- name: include fcgid
-  include_tasks: apache2/vhosts_fcgid.yml
-  loop: "{{ _webserver_vhosts_fcgid | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+#- name: include fcgid
+#  include_tasks: apache2/vhosts_fcgid.yml
+#  loop: "{{ _webserver_vhosts_fcgid | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+#  loop_control:
+#    loop_var: vhost_fcgid
+
+- name: set fact _webserver_vhosts_fcgid_selected
+  set_fact:
+    _webserver_vhosts_fcgid_selected: >-
+      {{ _webserver_vhosts_fcgid
+         | selectattr('name', 'in', _webserver_vhostfilter)
+         | list }}
+
+- name: create fcgid directory
+  file:
+    path: "{{ vhost_fcgid.data_path }}/{{ vhost_fcgid.name }}/fcgid"
+    owner: "{{ vhost_fcgid.name }}"
+    group: "{{ vhost_fcgid.name }}"
+    mode: '0551'
+    state: directory
+  loop: "{{ _webserver_vhosts_fcgid_selected }}"
   loop_control:
     loop_var: vhost_fcgid
+    label: "{{ vhost_fcgid.name }}"
+
+- name: deploy fcgid generic wrappers
+  copy:
+    remote_src: true
+    src: "{{ webserver_fcgid_generic_wrapper }}"
+    dest: "{{ fcgid_item.0.data_path }}/{{ fcgid_item.0.name }}/fcgid/fcgid-wrapper-generic"
+    owner: "{{ fcgid_item.0.name }}"
+    group: "{{ fcgid_item.0.name }}"
+    mode: '0550'
+  when:
+    - fcgid_item.1 not in webserver_fcgid_custom_wrappers
+    - fcgid_item.1 not in webserver_fcgid_fcgi_extensions
+  loop: "{{ _webserver_vhosts_fcgid_selected | subelements('fcgid.extensions') }}"
+  loop_control:
+    loop_var: fcgid_item
+    label: "{{ fcgid_item.0.name }}: {{ fcgid_item.1 }}"
+
+- name: deploy fcgid custom wrappers
+  template:
+    src: "{{ ['apache2/fcgid/fcgid-wrapper-', fcgid_item.1, '.j2'] | join() }}"
+    dest: "{{ fcgid_item.0.data_path }}/{{ fcgid_item.0.name }}/fcgid/fcgid-wrapper-{{ fcgid_item.1 }}"
+    owner: "{{ fcgid_item.0.name }}"
+    group: "{{ fcgid_item.0.name }}"
+    mode: '0550'
+  vars:
+    options: "{{ fcgid_item.0.fcgid.options[fcgid_item.1] | default([]) }}"
+  when:
+    - fcgid_item.1 in webserver_fcgid_custom_wrappers
+    - fcgid_item.1 not in webserver_fcgid_fcgi_extensions
+  loop: "{{ _webserver_vhosts_fcgid_selected | subelements('fcgid.extensions') }}"
+  loop_control:
+    loop_var: fcgid_item
+    label: "{{ fcgid_item.0.name }}: {{ fcgid_item.1 }}"
 
 - name: set fact _webserver_vhosts_venv
   set_fact:
@@ -246,6 +443,10 @@
   loop: "{{ _webserver_vhosts | selectattr('venv.enabled') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
   loop_control:
     label: "{{ item.name }}"
+  tags:
+    - webserver_tmp_vhost_debug_set_fact
+    - webserver_tmp_vhost_debug_set_fact_loop
+    - webserver_tmp_vhost_debug_set_fact_webserver_vhosts_venv
 
 # - name: debug _webserver_vhosts_venv
 #   debug:
@@ -257,11 +458,142 @@
     state: present
   when: _webserver_vhosts_venv | selectattr('enabled') | list | length > 0
 
-- name: include venv
-  include_tasks: apache2/vhosts_venv.yml
-  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+#- name: include venv
+#  include_tasks: apache2/vhosts_venv.yml
+#  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+#  loop_control:
+#    loop_var: vhost_venv
+
+- name: deploy empty venv requirements
+  copy:
+    content: ''
+    dest: "{{ vhost_venv.document_root }}/{{ vhost_venv.requirements }}"
+    owner: "{{ vhost_venv.owner }}"
+    group: "{{ vhost_venv.group }}"
+    mode: "{{ vhost_venv.mode }}"
+    force: no
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
   loop_control:
     loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: check venv freeze files
+  stat:
+    path: "{{ vhost_venv.document_root }}/{{ vhost_venv.freeze }}"
+  register: _webserver_venv_freeze
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: remove venvs for reinit
+  file:
+    path: "{{ vhost_venv.document_root }}/{{ vhost_venv.path }}"
+    state: absent
+  diff: false
+  no_log: true
+  when: webserver_venv_reinit
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: check venv directories
+  stat:
+    path: "{{ vhost_venv.document_root }}/{{ vhost_venv.path }}"
+  register: _webserver_venv_directory
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: initialize venvs
+  pip:
+    name:
+      - pip
+      - setuptools
+      - wheel
+    state: latest  # noqa package-latest
+    virtualenv: "{{ vhost_venv.document_root }}/{{ vhost_venv.path }}"
+    virtualenv_command: /usr/bin/python3 -m venv
+    virtualenv_site_packages: "{{ vhost_venv.system_pkgs | ternary('yes', 'no') }}"
+    extra_args: --no-cache-dir
+  become: yes
+  become_user: "{{ vhost_venv.name }}"
+  register: _webserver_venv_initialize
+  vars:
+    _directory_result: >-
+      {{ _webserver_venv_directory.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+  when: not _directory_result.stat.exists
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: install venv requirements
+  pip:
+    requirements: >-
+      {{ vhost_venv.document_root }}/{{
+         vhost_venv.freeze if _freeze_result.stat.exists
+         else vhost_venv.requirements }}
+    virtualenv: "{{ vhost_venv.document_root }}/{{ vhost_venv.path }}"
+    virtualenv_command: /usr/bin/python3 -m venv
+    extra_args: --no-cache-dir
+  become: yes
+  become_user: "{{ vhost_venv.name }}"
+  register: _webserver_venv_install_requirements
+  ignore_errors: true
+  vars:
+    _initialize_result: >-
+      {{ _webserver_venv_initialize.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+    _freeze_result: >-
+      {{ _webserver_venv_freeze.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+  when: _initialize_result.changed | default(false)
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: generate venv freeze files
+  shell: >-
+    {{ vhost_venv.document_root }}/{{ vhost_venv.path }}/bin/pip
+    --no-cache-dir freeze --local >
+    {{ vhost_venv.document_root }}/{{ vhost_venv.freeze }}
+  become: yes
+  become_user: "{{ vhost_venv.name }}"
+  vars:
+    _freeze_result: >-
+      {{ _webserver_venv_freeze.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+    _initialize_result: >-
+      {{ _webserver_venv_initialize.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+    _install_result: >-
+      {{ _webserver_venv_install_requirements.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+  when: >-
+    not _freeze_result.stat.exists
+    or (
+      (_initialize_result.changed | default(false))
+      and not (_install_result.failed | default(false))
+    )
+    or (
+      (_install_result.changed | default(false))
+      and not (_install_result.failed | default(false))
+    )
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
 
 - name: set fact _webserver_vhosts_wsgi
   set_fact:
@@ -278,16 +610,33 @@
   loop: "{{ _webserver_vhosts | selectattr('wsgi.app') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
   loop_control:
     label: "{{ item.name }}"
+  tags:
+    - webserver_tmp_vhost_debug_set_fact
+    - webserver_tmp_vhost_debug_set_fact_loop
+    - webserver_tmp_vhost_debug_set_fact_webserver_vhosts_wsgi
 
 #- name: debug _webserver_vhosts_wsgi
 #  debug:
 #    msg: "{{ _webserver_vhosts_wsgi }}"
 
-- name: include wsgi
-  include_tasks: apache2/vhosts_wsgi.yml
+#- name: include wsgi
+#  include_tasks: apache2/vhosts_wsgi.yml
+#  loop: "{{ _webserver_vhosts_wsgi | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+#  loop_control:
+#    loop_var: vhost_wsgi
+
+- name: deploy default wsgi apps
+  copy:
+    content: "{{ vhost_wsgi.content }}"
+    dest: "{{ vhost_wsgi.document_root }}/{{ vhost_wsgi.app }}"
+    owner: "{{ vhost_wsgi.owner }}"
+    group: "{{ vhost_wsgi.group }}"
+    mode: "{{ vhost_wsgi.mode }}"
+    force: no
   loop: "{{ _webserver_vhosts_wsgi | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
   loop_control:
     loop_var: vhost_wsgi
+    label: "{{ vhost_wsgi.name }}"
 
 - name: enable vhosts
   file:
