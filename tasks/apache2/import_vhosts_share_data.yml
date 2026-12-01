@@ -1,0 +1,39 @@
+- name: set fact _webserver_vhost_share_data
+  set_fact:
+    _webserver_vhost_share_data: >-
+      {{ vhost | combine({'share_dirs': [
+        {'path': vhost.name, 'owner': vhost.home_perms.owner, 'group': vhost.home_perms.group, 'mode': vhost.home_perms.mode},
+        {'path': vhost.name ~ '/logs', 'owner': 'root', 'mode': '0750'},
+        {'path': vhost.name ~ '/logs/goaccess', 'owner': 'root', 'mode': '0750'},
+        {'path': vhost.name ~ '/logs/goaccess/current', 'owner': 'root', 'mode': '0750'},
+        {'path': vhost.name ~ '/private'},
+        {'path': vhost.name ~ '/public', 'owner': 'www-data', 'mode': '2570'},
+        {'path': vhost.name ~ '/stats', 'owner': 'www-data', 'mode': '0550'},
+        {'path': vhost.name ~ '/stats/current', 'owner': 'www-data', 'mode': '0550'},
+        {'path': vhost.name ~ '/stats/archive', 'owner': 'www-data', 'mode': '0550'},
+        {'path': vhost.name ~ '/tmp'}
+      ]}, recursive=True) }}
+  loop: "{{ _webserver_vhosts | selectattr('type', 'equalto', 'share') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+  loop_control:
+    loop_var: vhost
+    label: "{{ vhost.name }}"
+  register: _webserver_vhost_share_data_register
+
+- name: set fact _webserver_vhosts_share_data
+  set_fact:
+    _webserver_vhosts_share_data: >-
+      {{ _webserver_vhost_share_data_register.results
+         | map(attribute='ansible_facts._webserver_vhost_share_data')
+         | list }}
+
+- name: create webshare data structure and permissions
+  file:
+    path: "{{ share.0.data_path }}/{{ share.1.path }}"
+    owner: "{{ share.1.owner | default(share.0.name) }}"
+    group: "{{ share.1.group | default(share.0.name) }}"
+    mode: "{{ share.1.mode | default('2770') }}"
+    state: "{{ share.1.state | default('directory') }}"  # noqa args[module]
+  loop: "{{ _webserver_vhosts_share_data | subelements('share_dirs') }}"
+  loop_control:
+    loop_var: share
+    label: "{{ share.0.name }}: {{ share.1.path }}"

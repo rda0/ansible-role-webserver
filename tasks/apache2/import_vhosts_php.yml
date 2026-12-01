@@ -1,0 +1,81 @@
+- name: set fact _phpfpm_pool_names
+  set_fact:
+    _phpfpm_pool_names: "{{ webserver_phpfpm_pools | map(attribute='name') | list }}"
+  tags:
+    - webserver_tmp_vhost_debug_set_fact
+    - webserver_tmp_vhost_debug_set_fact_phpfpm_pool_names
+    - webserver_tmp_vhost_debug_create_vhosts
+    - webserver_tmp_php
+
+#- name: debug _phpfpm_pool_names
+#  debug:
+#    msg: "{{ _phpfpm_pool_names }}"
+
+- name: set fact _webserver_vhosts_fcgid_php
+  set_fact:
+    _webserver_vhosts_fcgid_php: "{{ _webserver_vhosts | selectattr('fcgid.extensions', 'contains', 'php') | selectattr('name', 'in', _webserver_vhostfilter) | list | map(attribute='name') }}"
+  tags:
+    - webserver_tmp_vhost_debug_set_fact_php
+    - webserver_tmp_vhost_debug_set_fact_webserver_vhosts_fcgid_php
+    - webserver_tmp_vhost_debug_create_vhosts
+    - webserver_tmp_php
+
+- name: install php
+  package:
+    name: php
+  when: _webserver_vhosts_fcgid_php | length > 0
+  tags:
+    - webserver_tmp_php
+
+- name: find php upstream version
+  package_facts:
+  when: webserver_phpfpm_pools | length > 0 or _webserver_vhosts_fcgid_php | length > 0
+  tags:
+    - webserver_tmp_vhost_debug_create_vhosts
+    - webserver_tmp_php
+
+- name: set fact _webserver_php_version
+  set_fact:
+    # find php upstream_version from "epoch:upstream_version+debian_revision", i.e. 2:7.4+76 -> 7.4
+    _webserver_php_version: "{{ ansible_facts.packages['php'].0.version.split(':')[1].split('+')[0] }}"
+  when: (webserver_phpfpm_pools | length > 0 or _webserver_vhosts_fcgid_php | length > 0) and 'php' in ansible_facts.packages
+  tags:
+    - webserver_tmp_vhost_debug_set_fact_php
+    - webserver_tmp_vhost_debug_set_fact_webserver_php_version
+    - webserver_tmp_vhost_debug_create_vhosts
+    - webserver_tmp_php
+
+- name: set fact _webserver_php_version
+  set_fact:
+    # find php upstream_version from "epoch:upstream_version+debian_revision", i.e. 2:7.4+76 -> 7.4
+    _webserver_php_version: "{{ ansible_facts.packages['php-fpm'].0.version.split(':')[1].split('+')[0] }}"
+  when: (webserver_phpfpm_pools | length > 0 or _webserver_vhosts_fcgid_php | length > 0) and 'php-fpm' in ansible_facts.packages
+  tags:
+    - webserver_tmp_vhost_debug_set_fact_php
+    - webserver_tmp_vhost_debug_set_fact_webserver_php_version
+    - webserver_tmp_vhost_debug_create_vhosts
+    - webserver_tmp_php
+
+- name: stat php.ini config files in /etc/php
+  stat:
+    path: "/etc/php/{{ '8.2' if ansible_facts.distribution_release == 'bookworm' else '8.4' }}/{{ item }}/php.ini"
+  loop:
+    - fpm
+    - cgi
+    - cli
+  register: webserver_php_ini_files
+  tags:
+    - webserver_tmp_php
+
+- name: restore php session upload progress (CVE-2026-115560) https://www.php.net/index.php#2026-10-23-1 - fixed
+  ansible.builtin.lineinfile:
+    path: "{{ item.stat.path }}"
+    regexp: '^;?session\.upload_progress\.enabled\s*=\s*.*$'
+    line: ';session.upload_progress.enabled = On'
+  loop: "{{ webserver_php_ini_files.results }}"
+  when: item.stat.exists
+  notify:
+    - "{{ 'restart php-fpm' if webserver_phpfpm_pools | length > 0 else omit }}"
+    - restart apache2
+  tags:
+    - webserver_tmp_php

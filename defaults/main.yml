@@ -8,10 +8,8 @@ include_webserver_website: False
 include_webserver_website_db: False
 include_webserver_website_wordpress: False
 include_webserver_sites_include: False
-include_webserver_vhosts: True
 include_webserver_stats: True
 include_webserver_stats_only: False
-include_webserver_authorized_keys: True
 include_webserver_appserver: False
 include_webserver_mounts: False
 import_webserver_letsencrypt_cronjob: True

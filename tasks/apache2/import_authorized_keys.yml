@@ -1,0 +1,70 @@
+- name: set fact _webserver_vhost_authorized_keys
+  set_fact:
+    _webserver_vhost_authorized_keys: >-
+      {{ vhost | combine({
+        'authorized_key_dirs': [
+          { 'path': vhost.name ~ '/private/.ssh', 'mode': '0700', 'state': 'directory' if vhost.authorized_keys else 'absent' },
+          { 'path': vhost.name ~ '/.ssh', 'owner': 'root', 'mode': '0750', 'state': 'directory' if vhost.authorized_keys else 'absent' },
+          { 'path': vhost.name ~ '/.ssh/known_hosts', 'mode': '0600', 'state': 'touch' if vhost.authorized_keys else 'absent' },
+          { 'path': vhost.name ~ '/.bash_history', 'mode': '0600', 'state': 'touch' if vhost.authorized_keys else 'absent' }
+        ],
+        'authorized_key_files': ['authorized_keys', 'config']
+      }, recursive=True) }}
+  loop: "{{ _webserver_vhosts | selectattr('type', 'equalto', 'share') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+  loop_control:
+    loop_var: vhost
+    label: "{{ vhost.name }}"
+  register: _webserver_vhost_authorized_keys_register
+
+- name: set fact _webserver_vhosts_authorized_keys
+  set_fact:
+    _webserver_vhosts_authorized_keys: >-
+      {{ _webserver_vhost_authorized_keys_register.results
+         | map(attribute='ansible_facts._webserver_vhost_authorized_keys')
+         | list }}
+
+- name: create authorized-key directories and files
+  file:
+    path: "{{ vhost.0.data_path }}/{{ vhost.1.path }}"
+    owner: "{{ vhost.1.owner | default(vhost.0.name) }}"
+    group: "{{ vhost.1.group | default(vhost.0.name) }}"
+    mode: "{{ vhost.1.mode | default('2770') }}"
+    state: "{{ vhost.1.state  | default('directory') }}"
+    access_time: "{{ vhost.1.access_time | default('preserve') }}"
+    modification_time: "{{ vhost.1.modification_time | default('preserve') }}"
+  loop: "{{ _webserver_vhosts_authorized_keys | subelements('authorized_key_dirs') }}"
+  loop_control:
+    loop_var: vhost
+    label: "{{ vhost.0.name }}: {{ vhost.1.path }}"
+
+- name: deploy webshare authorized_keys
+  template:
+    src: "apache2/ssh/{{ keys.1 }}.j2"
+    dest: "{{ keys.0.data_path }}/{{ keys.0.name }}/.ssh/{{ keys.1 }}"
+    owner: root
+    group: "{{ keys.0.name }}"
+    mode: '0640'
+  vars:
+    vhost: "{{ keys.0 }}"
+    item: "{{ keys.1 }}"
+  when: keys.0.authorized_keys | length > 0
+  loop: "{{ _webserver_vhosts_authorized_keys | subelements('authorized_key_files') }}"
+  loop_control:
+    loop_var: keys
+    label: "{{ keys.0.name }}: {{ keys.1 }}"
+
+- name: deploy .my.cnf file
+  template:
+    src: apache2/ssh/my.cnf.j2
+    dest: "{{ vhost.data_path }}/{{ vhost.name }}/.my.cnf"
+    owner: root
+    group: "{{ vhost.name }}"
+    mode: '0640'
+  diff: no
+  when:
+    - vhost.authorized_keys | length > 0
+    - vhost.website.db
+  loop: "{{ _webserver_vhosts_authorized_keys }}"
+  loop_control:
+    loop_var: vhost
+    label: "{{ vhost.name }}"

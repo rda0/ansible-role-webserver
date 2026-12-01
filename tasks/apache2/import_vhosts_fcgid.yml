@@ -1,0 +1,71 @@
+- name: set fact _webserver_vhosts_fcgid
+  set_fact:
+    _webserver_vhosts_fcgid: "{{ _webserver_vhosts_fcgid + [_vhost_fcgid] }}"
+  vars:
+    _vhost_fcgid:
+      name: '{{ item.name }}'
+      data_path: '{{ item.data_path }}'
+      fcgid: '{{ item.fcgid }}'
+  loop: "{{ _webserver_vhosts | selectattr('fcgid.extensions') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  tags:
+    - webserver_tmp_vhost_debug_set_fact
+    - webserver_tmp_vhost_debug_set_fact_loop
+    - webserver_tmp_vhost_debug_set_fact_webserver_vhosts_fcgid
+
+#- name: debug _webserver_vhosts_fcgid
+#  debug:
+#    msg: "{{ _webserver_vhosts_fcgid }}"
+
+- name: set fact _webserver_vhosts_fcgid_selected
+  set_fact:
+    _webserver_vhosts_fcgid_selected: >-
+      {{ _webserver_vhosts_fcgid
+         | selectattr('name', 'in', _webserver_vhostfilter)
+         | list }}
+
+- name: create fcgid directory
+  file:
+    path: "{{ vhost_fcgid.data_path }}/{{ vhost_fcgid.name }}/fcgid"
+    owner: "{{ vhost_fcgid.name }}"
+    group: "{{ vhost_fcgid.name }}"
+    mode: '0551'
+    state: directory
+  loop: "{{ _webserver_vhosts_fcgid_selected }}"
+  loop_control:
+    loop_var: vhost_fcgid
+    label: "{{ vhost_fcgid.name }}"
+
+- name: deploy fcgid generic wrappers
+  copy:
+    remote_src: true
+    src: "{{ webserver_fcgid_generic_wrapper }}"
+    dest: "{{ fcgid_item.0.data_path }}/{{ fcgid_item.0.name }}/fcgid/fcgid-wrapper-generic"
+    owner: "{{ fcgid_item.0.name }}"
+    group: "{{ fcgid_item.0.name }}"
+    mode: '0550'
+  when:
+    - fcgid_item.1 not in webserver_fcgid_custom_wrappers
+    - fcgid_item.1 not in webserver_fcgid_fcgi_extensions
+  loop: "{{ _webserver_vhosts_fcgid_selected | subelements('fcgid.extensions') }}"
+  loop_control:
+    loop_var: fcgid_item
+    label: "{{ fcgid_item.0.name }}: {{ fcgid_item.1 }}"
+
+- name: deploy fcgid custom wrappers
+  template:
+    src: "{{ ['apache2/fcgid/fcgid-wrapper-', fcgid_item.1, '.j2'] | join() }}"
+    dest: "{{ fcgid_item.0.data_path }}/{{ fcgid_item.0.name }}/fcgid/fcgid-wrapper-{{ fcgid_item.1 }}"
+    owner: "{{ fcgid_item.0.name }}"
+    group: "{{ fcgid_item.0.name }}"
+    mode: '0550'
+  vars:
+    options: "{{ fcgid_item.0.fcgid.options[fcgid_item.1] | default([]) }}"
+  when:
+    - fcgid_item.1 in webserver_fcgid_custom_wrappers
+    - fcgid_item.1 not in webserver_fcgid_fcgi_extensions
+  loop: "{{ _webserver_vhosts_fcgid_selected | subelements('fcgid.extensions') }}"
+  loop_control:
+    loop_var: fcgid_item
+    label: "{{ fcgid_item.0.name }}: {{ fcgid_item.1 }}"

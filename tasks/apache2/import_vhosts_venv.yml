@@ -1,0 +1,163 @@
+- name: set fact _webserver_vhosts_venv
+  set_fact:
+    _webserver_vhosts_venv: "{{ _webserver_vhosts_venv + [_vhost_venv] }}"
+  vars:
+    _vhost_venv:
+      name: '{{ item.name }}'
+      document_root: '{{ item.document_root }}'
+      owner: '{{ item.venv.owner }}'
+      group: '{{ item.venv.group }}'
+      mode: '{{ item.venv.mode }}'
+      enabled: '{{ item.venv.enabled }}'
+      system_pkgs: '{{ item.venv.system_pkgs }}'
+      path: '{{ item.venv.path }}'
+      requirements: '{{ item.venv.requirements }}'
+      freeze: '{{ item.venv.freeze }}'
+  loop: "{{ _webserver_vhosts | selectattr('venv.enabled') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  tags:
+    - webserver_tmp_vhost_debug_set_fact
+    - webserver_tmp_vhost_debug_set_fact_loop
+    - webserver_tmp_vhost_debug_set_fact_webserver_vhosts_venv
+
+# - name: debug _webserver_vhosts_venv
+#   debug:
+#     msg: "{{ _webserver_vhosts_venv }}"
+
+- name: install venv dependencies
+  package:
+    name: python3-venv
+    state: present
+  when: _webserver_vhosts_venv | selectattr('enabled') | list | length > 0
+
+- name: deploy empty venv requirements
+  copy:
+    content: ''
+    dest: "{{ vhost_venv.document_root }}/{{ vhost_venv.requirements }}"
+    owner: "{{ vhost_venv.owner }}"
+    group: "{{ vhost_venv.group }}"
+    mode: "{{ vhost_venv.mode }}"
+    force: no
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: check venv freeze files
+  stat:
+    path: "{{ vhost_venv.document_root }}/{{ vhost_venv.freeze }}"
+  register: _webserver_venv_freeze
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: remove venvs for reinit
+  file:
+    path: "{{ vhost_venv.document_root }}/{{ vhost_venv.path }}"
+    state: absent
+  diff: false
+  no_log: true
+  when: webserver_venv_reinit
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: check venv directories
+  stat:
+    path: "{{ vhost_venv.document_root }}/{{ vhost_venv.path }}"
+  register: _webserver_venv_directory
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: initialize venvs
+  pip:
+    name:
+      - pip
+      - setuptools
+      - wheel
+    state: latest  # noqa package-latest
+    virtualenv: "{{ vhost_venv.document_root }}/{{ vhost_venv.path }}"
+    virtualenv_command: /usr/bin/python3 -m venv
+    virtualenv_site_packages: "{{ vhost_venv.system_pkgs | ternary('yes', 'no') }}"
+    extra_args: --no-cache-dir
+  become: yes
+  become_user: "{{ vhost_venv.name }}"
+  register: _webserver_venv_initialize
+  vars:
+    _directory_result: >-
+      {{ _webserver_venv_directory.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+  when: not _directory_result.stat.exists
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: install venv requirements
+  pip:
+    requirements: >-
+      {{ vhost_venv.document_root }}/{{
+         vhost_venv.freeze if _freeze_result.stat.exists
+         else vhost_venv.requirements }}
+    virtualenv: "{{ vhost_venv.document_root }}/{{ vhost_venv.path }}"
+    virtualenv_command: /usr/bin/python3 -m venv
+    extra_args: --no-cache-dir
+  become: yes
+  become_user: "{{ vhost_venv.name }}"
+  register: _webserver_venv_install_requirements
+  ignore_errors: true
+  vars:
+    _initialize_result: >-
+      {{ _webserver_venv_initialize.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+    _freeze_result: >-
+      {{ _webserver_venv_freeze.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+  when: _initialize_result.changed | default(false)
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"
+
+- name: generate venv freeze files
+  shell: >-
+    {{ vhost_venv.document_root }}/{{ vhost_venv.path }}/bin/pip
+    --no-cache-dir freeze --local >
+    {{ vhost_venv.document_root }}/{{ vhost_venv.freeze }}
+  become: yes
+  become_user: "{{ vhost_venv.name }}"
+  vars:
+    _freeze_result: >-
+      {{ _webserver_venv_freeze.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+    _initialize_result: >-
+      {{ _webserver_venv_initialize.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+    _install_result: >-
+      {{ _webserver_venv_install_requirements.results
+         | selectattr('vhost_venv.name', 'equalto', vhost_venv.name)
+         | first }}
+  when: >-
+    not _freeze_result.stat.exists
+    or (
+      (_initialize_result.changed | default(false))
+      and not (_install_result.failed | default(false))
+    )
+    or (
+      (_install_result.changed | default(false))
+      and not (_install_result.failed | default(false))
+    )
+  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | selectattr('enabled') | list }}"
+  loop_control:
+    loop_var: vhost_venv
+    label: "{{ vhost_venv.name }}"

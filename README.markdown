@@ -115,11 +115,7 @@ webserver_phpfpm_pools:
 
 By default this role only creates the default VHost, which is reserved and restricted to admins.
 
-If the following is configured (the default), it will also deploy VHosts for services and websites:
-
-```yaml
-include_webserver_vhosts: True
-```
+If configured it will also deploy VHosts for services and websites.
 
 The task `set fact _webserver_vhosts` in `roles-servers/webserver/tasks/apache2/vhosts.yml` sets a lot of default values
 only very few configuration options are required to create a VHost, namely the VHosts `name` and `server_name`:
