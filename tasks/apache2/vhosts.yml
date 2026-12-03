@@ -83,22 +83,9 @@
 #  debug:
 #    msg: "{{ _webserver_vhostfilter }}"
 
-#- name: include vhosts share data
-#  include_tasks: apache2/include_vhosts_share_data.yml
-#  loop: "{{ _webserver_vhosts | selectattr('type', 'equalto', 'share') | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
-#  loop_control:
-#    loop_var: vhost
-#    label: "{{ vhost.name }}"
-
 - name: import vhosts share data
   import_tasks: apache2/import_vhosts_share_data.yml
   tags: webserver_vhosts_share_data
-
-#- name: tags-block
-#  tags: webserver_authorized_keys
-#  block:
-#    - name: include authorized keys
-#      include_tasks: apache2/include_authorized_keys.yml
 
 - name: import authorized keys
   import_tasks: apache2/import_authorized_keys.yml
@@ -161,31 +148,13 @@
     label: "{{ vhost.name }}"
   tags: webserver_tmp_vhost_debug_create_vhosts
 
-#- name: include fcgid
-#  include_tasks: apache2/include_vhosts_fcgid.yml
-#  loop: "{{ _webserver_vhosts_fcgid | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
-#  loop_control:
-#    loop_var: vhost_fcgid
-
 - name: import vhosts fcgid
   import_tasks: apache2/import_vhosts_fcgid.yml
   tags: webserver_vhosts_fcgid
 
-#- name: include venv
-#  include_tasks: apache2/include_vhosts_venv.yml
-#  loop: "{{ _webserver_vhosts_venv | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
-#  loop_control:
-#    loop_var: vhost_venv
-
 - name: import vhosts venv
   import_tasks: apache2/import_vhosts_venv.yml
   tags: webserver_vhosts_venv
-
-#- name: include wsgi
-#  include_tasks: apache2/include_vhosts_wsgi.yml
-#  loop: "{{ _webserver_vhosts_wsgi | selectattr('name', 'in', _webserver_vhostfilter) | list }}"
-#  loop_control:
-#    loop_var: vhost_wsgi
 
 - name: import vhosts wsgi
   import_tasks: apache2/import_vhosts_wsgi.yml

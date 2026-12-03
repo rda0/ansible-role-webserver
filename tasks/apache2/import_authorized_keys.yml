@@ -23,6 +23,7 @@
          | map(attribute='ansible_facts._webserver_vhost_authorized_keys')
          | list }}
 
+# TODO: this can potentially be merged with vhosts_share_data.yml
 - name: create authorized-key directories and files
   file:
     path: "{{ vhost.0.data_path }}/{{ vhost.1.path }}"
