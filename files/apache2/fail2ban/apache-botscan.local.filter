@@ -1,6 +1,6 @@
 [Init]
 
-block = \/[^,]*(\.php)[^,]*
+block = \/[^ ]*(\.php)[^ ]*
 
 [Definition]
 

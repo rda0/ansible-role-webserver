@@ -1,6 +1,6 @@
 [Init]
 
-block = \/[^,]*(phpmyadmin|mysqladmin|cgi-bin|<wordpress>|<vulnfiles>|<traversal>)[^,]*
+block = \/[^ ]*(phpmyadmin|mysqladmin|cgi-bin|<wordpress>|<vulnfiles>|<traversal>)[^ ]*
 
 wordpress = (wp-(login|signup|admin)|xmlrpc|admin)(\.php)?
 
@@ -8,7 +8,7 @@ traversal = \.\.|%%2e%%2e|%%%%32%%65%%%%32%%65
 
 #overflow = [A-Za-z0-9._-]{64,}  # this incorrectly matches i.e. all valid sha256
 
-vulnfiles = \.env|\.git|\.svn|passwd|win\.ini|wgetrc|credentials
+vulnfiles = (\.env|\.git|\.svn|passwd|win\.ini|wgetrc|credentials)(?=/|[? ])
 
 [Definition]
 
